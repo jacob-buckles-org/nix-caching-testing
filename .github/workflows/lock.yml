@@ -1,0 +1,22 @@
+name: lock
+on:
+  workflow_dispatch:
+  push:
+    branches: ['lock/**', 'main']
+    paths: [flake.nix, .github/workflows/lock.yml]
+permissions:
+  contents: read
+jobs:
+  lock:
+    runs-on: blacksmith-2vcpu-ubuntu-2404
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v32
+      - run: |
+          nix flake lock
+          nix flake show --all-systems
+          nix eval --raw .#devShells.aarch64-darwin.ci.drvPath
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flake-lock
+          path: flake.lock

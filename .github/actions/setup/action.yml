@@ -1,0 +1,53 @@
+name: Setup
+description: Install Nix, enable one cache option, load the dev shell.
+inputs:
+  cache:
+    description: magic, single or public
+    required: true
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: echo "T0=$(date +%s)" >> "$GITHUB_ENV"
+
+    - name: Install Nix
+      uses: cachix/install-nix-action@v32
+
+    - shell: bash
+      run: echo "T1=$(date +%s)" >> "$GITHUB_ENV"
+
+    - name: Magic Nix Cache
+      if: inputs.cache == 'magic'
+      uses: DeterminateSystems/magic-nix-cache-action@v15
+      with:
+        use-flakehub: 'disabled'
+        diagnostic-endpoint: ''
+
+    - name: Cache Nix store
+      id: single
+      if: inputs.cache == 'single'
+      uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      with:
+        primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix') }}
+        save: ${{ github.ref == 'refs/heads/main' }}
+
+    - shell: bash
+      run: echo "T2=$(date +%s)" >> "$GITHUB_ENV"
+
+    - name: Setup Environment
+      shell: bash
+      run: ./scripts/setup_environment.sh 2>&1 | tee "$RUNNER_TEMP/setup.log"
+
+    - name: Report
+      shell: bash
+      env:
+        HIT: ${{ steps.single.outputs.hit-primary-key }}
+        CACHE: ${{ inputs.cache }}
+      run: |
+        T3=$(date +%s)
+        L="$RUNNER_TEMP/setup.log"
+        pub=$(grep -c "copying path.*cache.nixos.org" "$L" || true)
+        gha=$(grep -c "copying path.*127.0.0.1" "$L" || true)
+        built=$(grep -cE "building '.*custom-" "$L" || true)
+        shell_built=$(grep -c "building '.*nix-shell-env" "$L" || true)
+        echo "RESULT cache=$CACHE os=$RUNNER_OS hit=${HIT:-na} install=$((T1-T0)) cache_step=$((T2-T1)) setup=$((T3-T2)) total=$((T3-T0)) public=$pub from_magic=$gha custom_built=$built shell_built=$shell_built"

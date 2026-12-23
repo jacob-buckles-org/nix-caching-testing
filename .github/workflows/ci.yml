@@ -1,0 +1,43 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: ${{ matrix.cache }} (${{ matrix.os }}, ${{ matrix.copy }})
+    runs-on: ${{ matrix.os == 'macos' && 'blacksmith-6vcpu-macos-26' || matrix.os == 'ubuntu26' && 'blacksmith-8vcpu-ubuntu-2604' || 'blacksmith-8vcpu-ubuntu-2404' }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        cache: [magic, single, public]
+        os: [ubuntu24, macos]
+        copy: [1, 2, 3, 4]
+        include:
+          - {cache: single, os: ubuntu26, copy: 1}
+          - {cache: magic, os: ubuntu26, copy: 1}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+        with:
+          cache: ${{ matrix.cache }}
+      - name: Check tools and store
+        shell: bash
+        run: |
+          set -euo pipefail
+          for c in "biome --version" "clang-tidy --version" "fd --version" "ffmpeg -version" "gh --version" "jq --version" "just --version" "node --version" "prek --version" "python3 --version" "rg --version" "rsync --version" "uv --version" custom-one custom-two custom-three; do
+            p=$(command -v "${c%% *}")
+            case "$p" in /nix/store/*) ;; *) echo "NOT FROM NIX: $c -> $p"; exit 1 ;; esac
+            $c > "$RUNNER_TEMP/out" 2>&1
+            echo "$c: $(head -1 "$RUNNER_TEMP/out")"
+          done
+          nix store verify --all --no-trust
+          echo "RESULT_VERIFY ok"
+          # The daemon and database still have to accept new builds after a restore.
+          nix build --impure --no-link --expr "derivation { name = \"probe-$GITHUB_RUN_ID-$GITHUB_JOB\"; system = builtins.currentSystem; builder = \"/bin/sh\"; args = [ \"-c\" \"echo ok > \$out\" ]; }"
+          echo "RESULT_BUILD ok"
+          echo "RESULT_STORE $(du -sk /nix 2>/dev/null | cut -f1) KB, $(ls /nix/store | wc -l | tr -d ' ') entries"

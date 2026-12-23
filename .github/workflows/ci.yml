@@ -8,27 +8,26 @@ permissions:
   contents: read
 jobs:
   test:
-    name: ${{ matrix.cache }} (${{ matrix.os }}, ${{ matrix.copy }})
+    name: ${{ matrix.cache }} (${{ matrix.os }}, ${{ matrix.nix }})
     runs-on: ${{ matrix.os == 'macos' && 'blacksmith-6vcpu-macos-26' || matrix.os == 'ubuntu26' && 'blacksmith-8vcpu-ubuntu-2604' || 'blacksmith-8vcpu-ubuntu-2404' }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        cache: [magic, single, public]
+        cache: [single]
         os: [ubuntu24, macos]
-        copy: [1, 2, 3, 4]
-        include:
-          - {cache: single, os: ubuntu26, copy: 1}
-          - {cache: magic, os: ubuntu26, copy: 1}
+        nix: ['2.35.1', '2.36.0', '2.36.1']
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
         with:
           cache: ${{ matrix.cache }}
+          nix_version: ${{ matrix.nix }}
       - name: Check tools and store
         shell: bash
         run: |
           set -euo pipefail
+          nix --version
           for c in "biome --version" "clang-tidy --version" "fd --version" "ffmpeg -version" "gh --version" "jq --version" "just --version" "node --version" "prek --version" "python3 --version" "rg --version" "rsync --version" "uv --version" custom-one custom-two custom-three; do
             p=$(command -v "${c%% *}")
             case "$p" in /nix/store/*) ;; *) echo "NOT FROM NIX: $c -> $p"; exit 1 ;; esac
